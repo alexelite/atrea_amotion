@@ -39,20 +39,14 @@ For units like the currently tested Elementary aM-CE board, the intended entity 
 
 ### Marketplace (Home Assistant 2026.11 and newer)
 
-Marketplace is built into Home Assistant under `Settings` -> `Marketplace`.
-Use the button below to open this repository in your Home Assistant instance:
+Atrea aMotion is listed in the Home Assistant Marketplace catalog under `Settings` -> `Marketplace`.
+You can search for `Atrea aMotion` directly in Marketplace, or use the button below to open it in your Home Assistant instance:
 
 [![Open in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=alexelite&repository=atrea_amotion&category=integration)
 
-1. Click the button and select your Home Assistant instance.
-2. If prompted, connect GitHub and add `alexelite/atrea_amotion` as a custom
-   repository with category `Integration`.
-3. Install `Atrea aMotion` and follow any restart prompt from Home Assistant.
-4. Go to `Settings` -> `Devices & services` -> `Add integration`, search for
-   `Atrea aMotion`, and configure your unit.
-
-The button can add this as a custom repository even before it is listed in the
-public Marketplace catalog.
+1. Open `Settings` -> `Marketplace` in Home Assistant (or click the button above), search for `Atrea aMotion`, and select `Install`.
+2. Follow any restart prompt from Home Assistant.
+3. Go to `Settings` -> `Devices & services` -> `Add integration`, search for `Atrea aMotion`, and configure your unit.
 
 ### HACS (Home Assistant versions before 2026.11)
 

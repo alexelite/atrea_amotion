@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.4 — 2026-12-04
+
+### Added
+
+- Preheater factor sensor (`preheater_factor`, `%`) created dynamically when
+  exposed by `ui_diagram_scheme` (#10).
+- Supply and extract airflow sensors (`supply_airflow` and `extract_airflow`,
+  `m³/h`) created dynamically when `flow_sup` and `flow_eta` are exposed by the
+  unit (#11).
+
+### Changed
+
+- Updated README installation instructions to lead with direct search in the
+  Home Assistant Marketplace catalog and remove HACS steps.
+
 ## 1.2.3 — 2026-11-10
 
 ### Fixed
