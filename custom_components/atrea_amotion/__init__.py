@@ -42,6 +42,8 @@ CONTROL_BURST_REFRESH_INTERVAL = 5
 CONTROL_BURST_REFRESH_CYCLES = 2
 STATE_DISPATCH_DEBOUNCE_SECONDS = 1.0
 OPTIONAL_INITIAL_STATE_TIMEOUT = 5
+# Values of user-configured inputs (humidity, CO2, ...) shown on the unit's Monitoring page.
+TRIGGER_VALUES_ENDPOINT = "control_admin/config/get_triggered_variable_list"
 
 SOCK_CONNECTED = "Open"
 SOCK_DISCONNECTED = "Close"
@@ -120,6 +122,7 @@ class AtreaState:
     moments: dict[str, Any] = field(default_factory=dict)
     modbus: dict[str, Any] = field(default_factory=dict)
     update: dict[str, Any] = field(default_factory=dict)
+    trigger_values: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -302,6 +305,7 @@ class AtreaAMotionCoordinator:
         self._moments_ready = asyncio.Event()
         self._modbus_ready = asyncio.Event()
         self._update_ready = asyncio.Event()
+        self._trigger_values_ready = asyncio.Event()
         self._rejected_endpoints: set[str] = set()
         self._config_forbidden = False
         self._shutdown = False
@@ -375,6 +379,7 @@ class AtreaAMotionCoordinator:
         await self.async_request("modbus")
         await self.async_request("update")
         await self.async_request("control_panel")
+        await self.async_request(TRIGGER_VALUES_ENDPOINT)
         await asyncio.wait_for(self._discovery_ready.wait(), timeout=10)
         await asyncio.wait_for(self._control_scheme_ready.wait(), timeout=10)
         await asyncio.wait_for(self._ui_info_ready.wait(), timeout=10)
@@ -388,12 +393,13 @@ class AtreaAMotionCoordinator:
         self._ensure_refresh_task()
 
     async def _async_wait_for_optional_initial_state(self) -> None:
-        """Wait briefly for optional values needed by the switch platform."""
+        """Wait briefly for optional values needed by the switch and sensor platforms."""
         try:
             await asyncio.wait_for(
                 asyncio.gather(
                     self._modbus_ready.wait(),
                     self._update_ready.wait(),
+                    self._trigger_values_ready.wait(),
                 ),
                 timeout=OPTIONAL_INITIAL_STATE_TIMEOUT,
             )
@@ -440,6 +446,11 @@ class AtreaAMotionCoordinator:
         """Return the current capability snapshot."""
         return self.capabilities
 
+    @property
+    def trigger_values(self) -> dict[str, dict[str, Any]]:
+        """Return the values of user-configured inputs by their stable key."""
+        return self.state.trigger_values
+
     def requested_value(self, key: str) -> Any:
         """Return a requested value."""
         return self.state.requests.get(key)
@@ -471,6 +482,8 @@ class AtreaAMotionCoordinator:
         await self.async_request("user_config_get")
         await self.async_request("ui_diagram_data")
         await self.async_request("control_admin/config/moments/get")
+        if TRIGGER_VALUES_ENDPOINT not in self._rejected_endpoints:
+            await self.async_request(TRIGGER_VALUES_ENDPOINT)
 
     async def async_request(self, endpoint: str, args: Any = None) -> bool:
         """Send a websocket request."""
@@ -1043,6 +1056,7 @@ class AtreaAMotionCoordinator:
             "user_config_get": self._user_config_ready,
             "ui_diagram_data": self._diagram_ready,
             "control_admin/config/moments/get": self._moments_ready,
+            TRIGGER_VALUES_ENDPOINT: self._trigger_values_ready,
         }.get(endpoint)
         code = message.get("code")
         if ready is None or (
@@ -1074,6 +1088,8 @@ class AtreaAMotionCoordinator:
                 self.state.config = {}
             elif endpoint == "ui_diagram_data":
                 self.state.ui_diagram_data = {}
+            elif endpoint == TRIGGER_VALUES_ENDPOINT:
+                self.state.trigger_values = {}
             else:
                 self.state.moments = {}
             self._refresh_derived_state()
@@ -1111,6 +1127,11 @@ class AtreaAMotionCoordinator:
         elif event == "disposable_plan":
             self.state.disposable_plan = payload or {}
             self._notify_state_changed()
+        elif event == "triggered_variable_change":
+            self._apply_trigger_value_changes(payload)
+        elif event == "configuration_changed":
+            # An input may have been added, renamed or removed.
+            asyncio.create_task(self.async_request(TRIGGER_VALUES_ENDPOINT))
         elif response is not None:
             endpoint = self._endpoint_from_response(message)
             if endpoint == "discovery":
@@ -1127,6 +1148,8 @@ class AtreaAMotionCoordinator:
                 self._apply_ui_diagram_data(response)
             elif endpoint == "control_admin/config/moments/get":
                 self._apply_moments(response.get("get", response))
+            elif endpoint == TRIGGER_VALUES_ENDPOINT:
+                self._apply_trigger_values(response.get("get_triggered_variable_list"))
             elif endpoint == "modbus":
                 self._apply_modbus(response)
             elif endpoint == "update":
@@ -1179,6 +1202,8 @@ class AtreaAMotionCoordinator:
             return "update"
         if "control_panel" in response:
             return "control_panel"
+        if "get_triggered_variable_list" in response:
+            return TRIGGER_VALUES_ENDPOINT
         return None
 
     def _apply_discovery(self, response: dict[str, Any]) -> None:
@@ -1296,6 +1321,32 @@ class AtreaAMotionCoordinator:
         self.state.update = self._as_dict(response)
         self._refresh_derived_state()
         self._update_ready.set()
+        self._notify_state_changed()
+
+    @staticmethod
+    def _trigger_value_key(item: Any) -> str | None:
+        """Identify an input the same way as the unit's own web page."""
+        if not isinstance(item, dict) or item.get("triggerId") is None:
+            return None
+        key = str(item["triggerId"])
+        return f"{key}_{item['internalId']}" if item.get("internalId") else key
+
+    def _apply_trigger_values(self, items: Any) -> None:
+        """Store the full list of user-configured inputs."""
+        self.state.trigger_values = {
+            key: item
+            for item in (items if isinstance(items, list) else [])
+            if (key := self._trigger_value_key(item)) is not None
+        }
+        self._trigger_values_ready.set()
+        self._notify_state_changed()
+
+    def _apply_trigger_value_changes(self, items: Any) -> None:
+        """Merge pushed changes, which carry values but not names and units."""
+        for item in items if isinstance(items, list) else []:
+            known = self.state.trigger_values.get(self._trigger_value_key(item))
+            if known is not None and "value" in item:
+                known["value"] = item["value"]
         self._notify_state_changed()
 
     @staticmethod

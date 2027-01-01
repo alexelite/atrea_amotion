@@ -32,6 +32,12 @@ Useful websocket endpoints confirmed from captured startup traffic:
     - `m2_register`
     - `uv_lamp_register`
     - `uv_lamp_service_life`
+- `control_admin/config/get_triggered_variable_list`
+  - returns the inputs configured in the unit (humidity, CO2, ...) in `get_triggered_variable_list`
+  - items carry `triggerId`, `internalId`, `name`, `unit`, `step`, `value`; no permission is needed
+  - built-in names are translation keys such as `scenes.default.triggerInputCO2`; that one is a
+    factory example and reports a value even when nothing is connected
+  - the `triggered_variable_change` event pushes `triggerId`, `internalId` and `value`
 - `modbus`
   - returns Modbus TCP status such as `active`, `enable`, `port`, `clients`
 - `update`

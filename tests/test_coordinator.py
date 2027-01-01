@@ -333,6 +333,7 @@ async def test_optional_initial_state_uses_one_shared_timeout(hass, monkeypatch)
     )
     coordinator._modbus_ready.set()
     coordinator._update_ready.set()
+    coordinator._trigger_values_ready.set()
     real_wait_for = asyncio.wait_for
     timeouts: list[float] = []
 
