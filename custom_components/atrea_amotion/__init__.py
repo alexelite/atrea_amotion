@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import threading
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -22,7 +23,7 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import Throttle
 
@@ -512,19 +513,59 @@ class AtreaAMotionCoordinator:
             success = await self.publish_wss(payload)
         return message_id, success
 
-    async def async_control(self, variables: dict[str, Any]) -> bool:
-        """Send control variables to the unit."""
-        response = await self._async_request_message("control", {"variables": variables})
+    async def _async_command(
+        self, endpoint: str, args: Any = None, *, reply_required: bool = True
+    ) -> bool:
+        """Send a command and report a refusal to the user.
+
+        Return whether the unit confirmed the command. A missing reply is an
+        error only when reply_required is set.
+        """
+        response = await self._async_request_message(endpoint, args)
         if response is not None and response.get("code") == "UNAUTHORIZED":
-            LOGGER.warning("Control rejected as unauthorized, reauthorizing websocket session")
-            if not await self._async_reauthorize_session():
-                return False
-            response = await self._async_request_message("control", {"variables": variables})
+            LOGGER.warning(
+                "Command %s rejected as unauthorized, reauthorizing websocket session", endpoint
+            )
+            if await self._async_reauthorize_session():
+                response = await self._async_request_message(endpoint, args)
 
         if response is None:
+            if reply_required:
+                raise HomeAssistantError(
+                    f"The unit did not confirm the command {endpoint}",
+                    translation_domain=DOMAIN,
+                    translation_key="command_no_reply",
+                )
             return False
-        if response.get("code") != "OK":
-            LOGGER.warning("Control request failed with code %s", response.get("code"))
+
+        code = response.get("code")
+        if code == "OK":
+            return True
+        # Example: Forbidden: Missing permission "admin" for user "x" on device unit
+        missing = re.search(r'Missing permission "(\w+)"', str(response.get("error")))
+        if code == "FORBIDDEN" and missing:
+            permission = {"admin": "Administrator", "control": "Control"}.get(
+                missing[1], missing[1]
+            )
+            raise HomeAssistantError(
+                f"The unit refused the command {endpoint}: "
+                f"its account needs the {permission} permission",
+                translation_domain=DOMAIN,
+                translation_key="command_forbidden",
+                translation_placeholders={"permission": permission},
+            )
+        raise HomeAssistantError(
+            f"The unit refused the command {endpoint} (code {code})",
+            translation_domain=DOMAIN,
+            translation_key="command_refused",
+            translation_placeholders={"code": str(code)},
+        )
+
+    async def async_control(self, variables: dict[str, Any]) -> bool:
+        """Send control variables to the unit."""
+        if not await self._async_command(
+            "control", {"variables": variables}, reply_required=False
+        ):
             return False
 
         self._apply_optimistic_control(variables)
@@ -535,11 +576,10 @@ class AtreaAMotionCoordinator:
 
     async def async_reset_filter_interval(self) -> bool:
         """Confirm filter replacement on the unit."""
-        success = await self.async_request("control_admin/config/moments/reset/filter")
-        if success:
-            await self.async_request("control_admin/config/moments/get")
-            await self.async_request("ui_info")
-        return success
+        await self._async_command("control_admin/config/moments/reset/filter")
+        await self.async_request("control_admin/config/moments/get")
+        await self.async_request("ui_info")
+        return True
 
     async def async_set_unit_name(self, name: str) -> bool:
         """Set the unit name."""
@@ -547,46 +587,36 @@ class AtreaAMotionCoordinator:
         if not cleaned_name:
             return False
 
-        success = await self.async_request("unit/set", {"name": cleaned_name})
-        if success:
-            await self.async_request("discovery")
-        return success
+        await self._async_command("unit/set", {"name": cleaned_name})
+        await self.async_request("discovery")
+        return True
 
     async def async_set_modbus_enabled(self, enabled: bool) -> bool:
         """Enable or disable Modbus TCP."""
-        success = await self.async_request("modbus/set", {"enable": enabled})
-        if success:
-            await self.async_request("modbus")
-        return success
+        await self._async_command("modbus/set", {"enable": enabled})
+        await self.async_request("modbus")
+        return True
 
     async def async_set_autoupdate_enabled(self, enabled: bool) -> bool:
         """Enable or disable firmware auto update."""
-        success = await self.async_request("update/set", {"autoupdate": enabled})
-        if success:
-            await self.async_request("update")
-        return success
+        await self._async_command("update/set", {"autoupdate": enabled})
+        await self.async_request("update")
+        return True
 
     async def async_set_config(self, key: str, value: Any) -> bool:
         """Set a persistent unit configuration value and confirm via readback."""
         variables = self._config_variables_for_write(key, value)
-        response = await self._async_request_message("config", {"variables": variables})
-
-        if response is not None and response.get("code") == "UNAUTHORIZED":
-            LOGGER.warning("Config write rejected as unauthorized, reauthorizing websocket session")
-            if not await self._async_reauthorize_session():
-                return False
-            response = await self._async_request_message("config", {"variables": variables})
-
-        if response is not None and response.get("code") != "OK":
-            LOGGER.warning("Config request failed with code %s", response.get("code"))
-            return False
+        # A lost reply is not final: the readback below shows the actual value.
+        await self._async_command("config", {"variables": variables}, reply_required=False)
 
         await self.async_request("user_config_get")
         return self.state.config.get(key) == value
 
     async def async_reboot(self) -> bool:
         """Request a unit reboot."""
-        return await self.async_request("reboot")
+        # The unit may restart before it can reply.
+        await self._async_command("reboot", reply_required=False)
+        return True
 
     def _ensure_refresh_task(self) -> None:
         """Start the periodic refresh task if needed."""
