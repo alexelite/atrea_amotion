@@ -73,6 +73,20 @@ You can search for `Atrea aMotion` directly in Marketplace, or use the button be
 
 Before setting up the integration, make sure the unit has a local user account configured. The integration requires local username/password authentication and cannot access the unit without a local user.
 
+The permissions of that account, set in the unit's web interface, decide what the integration can do:
+
+| Function | Required permission |
+| --- | --- |
+| Temperatures, fan values, states, filter dates and other monitoring | None beyond a valid login |
+| Operating mode, fan power, temperature and bypass | **Control** or **Administrator** |
+| Advanced settings (for example season switching and temperature hysteresis) | **Administrator** |
+| Unit name, Modbus TCP and automatic update switches | **Administrator** |
+| Filter replacement confirmation and unit reboot | **Administrator** |
+
+For full functionality, enable **Administrator**; it also covers **Control**. Because an administrator can also manage the unit's users and network, use a separate account with its own password for Home Assistant.
+
+If you change the permissions later, reload the integration.
+
 The integration can automatically discover compatible units on your local network during setup.
 
 If a unit is found, it will be shown in the config flow so you can select it and enter only the login details. Units that are already configured in Home Assistant are marked in the list.
