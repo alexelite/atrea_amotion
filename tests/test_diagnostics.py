@@ -32,6 +32,7 @@ class _MockState:
     disposable_plan: dict = field(default_factory=dict)
     ui_diagram_data: dict = field(default_factory=lambda: {"bypass_estim": 42})
     moments: dict = field(default_factory=lambda: {"lastFilterReset": 1234567890})
+    trigger_values = {}
 
 
 class _MockCoordinator:

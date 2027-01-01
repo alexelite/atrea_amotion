@@ -95,6 +95,12 @@ If nothing is discovered, you can still continue by entering the host manually. 
 
 The integration connects directly to the unit over the local network.
 
+### Sensors connected to the unit
+
+Humidity, CO2 and other measured inputs configured in the unit appear as sensors, with the names set in the unit's web interface. Contact inputs are not included.
+
+Units ship with an example input named `Example: analog input (CO2)`. It reports a value even when nothing is connected, so its sensor is disabled by default. Enable it in Home Assistant if you connected a real sensor to that input.
+
 ## Data updates and connection recovery
 
 The integration receives live events over the local websocket and polls once

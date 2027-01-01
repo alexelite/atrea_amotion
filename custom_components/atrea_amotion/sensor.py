@@ -14,7 +14,15 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_NAME, PERCENTAGE, UnitOfTemperature, UnitOfVolumeFlowRate
+from homeassistant.const import (
+    CONCENTRATION_PARTS_PER_MILLION,
+    CONF_NAME,
+    PERCENTAGE,
+    UnitOfElectricPotential,
+    UnitOfPressure,
+    UnitOfTemperature,
+    UnitOfVolumeFlowRate,
+)
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -364,6 +372,84 @@ async def async_setup_entry(
         ]
     )
 
+    added_trigger_keys: set[str] = set()
+
+    @callback
+    def _add_trigger_value_sensors() -> None:
+        """Add inputs configured in the unit, including ones that appear later."""
+        entities = []
+        for key, item in getattr(coordinator, "trigger_values", {}).items():
+            if key in added_trigger_keys or not _is_measurement(item):
+                continue
+            added_trigger_keys.add(key)
+            entities.append(AtreaTriggerValueSensor(coordinator, entry, key, item, sensor_name))
+        if entities:
+            async_add_entities(entities)
+
+    _add_trigger_value_sensors()
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, coordinator.update_signal, _add_trigger_value_sensors)
+    )
+
+
+# Atrea stores built-in names as translation keys, for example
+# scenes.default.triggerInputCO2. Names typed by the user are plain text.
+BUILT_IN_INPUT_PREFIX = "scenes.default."
+BUILT_IN_INPUT_NAMES = {
+    "inputCO2": "CO2 input",
+    "triggerInputCO2": "CO2 input",
+    "guideTrigInputCO2": "CO2 input",
+    "guideTrigInputRh": "Humidity input",
+}
+# Factory examples ("Example: analog input (CO2)"). They report a value even
+# when nothing is connected to the terminal.
+EXAMPLE_INPUT_NAMES = {"inputCO2", "triggerInputCO2"}
+
+
+def _built_in_input_name(item: dict[str, Any]) -> str | None:
+    """Return the identifier of a built-in name, or None for a user's name."""
+    name = str(item.get("name") or "").strip()
+    if not name.startswith(BUILT_IN_INPUT_PREFIX):
+        return None
+    return name.removeprefix(BUILT_IN_INPUT_PREFIX)
+
+
+def _is_measurement(item: dict[str, Any]) -> bool:
+    """Return whether an input is measured; contacts have no physical unit."""
+    unit = item.get("unit")
+    return isinstance(unit, str) and unit.strip().lower() not in {"", "enum", "on"}
+
+
+def _trigger_value_name(key: str, item: dict[str, Any]) -> str:
+    """Return the user's name or a readable form of a built-in one."""
+    built_in = _built_in_input_name(item)
+    if built_in is not None:
+        return BUILT_IN_INPUT_NAMES.get(built_in, built_in) or f"Input {key}"
+    return str(item.get("name") or "").strip() or f"Input {key}"
+
+
+def _trigger_value_type(name: str, raw_unit: str) -> tuple[SensorDeviceClass | None, str]:
+    """Translate the unit text of a configured input to Home Assistant terms."""
+    unit = raw_unit.strip()
+    compact = unit.replace(" ", "").lower()
+    lower_name = name.lower()
+    if compact.strip("%.") == "rh" or (
+        compact == "%" and any(word in lower_name for word in ("umid", "vlhk", "feucht"))
+    ):
+        return SensorDeviceClass.HUMIDITY, PERCENTAGE
+    if compact in {"°c", "c"}:
+        return SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS
+    if compact == "ppm":
+        is_co2 = "co2" in lower_name or "co₂" in lower_name
+        return SensorDeviceClass.CO2 if is_co2 else None, CONCENTRATION_PARTS_PER_MILLION
+    if compact in {"m3/h", "m³/h"}:
+        return SensorDeviceClass.VOLUME_FLOW_RATE, UnitOfVolumeFlowRate.CUBIC_METERS_PER_HOUR
+    if compact == "pa":
+        return SensorDeviceClass.PRESSURE, UnitOfPressure.PA
+    if compact == "v":
+        return SensorDeviceClass.VOLTAGE, UnitOfElectricPotential.VOLT
+    return None, unit
+
 
 def _is_supported_sensor(coordinator, description: AtreaSensorDescription) -> bool:
     """Return whether a sensor is supported by current capabilities."""
@@ -466,3 +552,41 @@ class AtreaAMotionSensor(AtreaAvailability, SensorEntity):
                 ),
             }
         return {}
+
+
+class AtreaTriggerValueSensor(AtreaAMotionSensor):
+    """Value of an input configured and named by the user in the unit."""
+
+    def __init__(self, coordinator, entry, key: str, item: dict[str, Any], sensor_name) -> None:
+        name = _trigger_value_name(key, item)
+        device_class, unit = _trigger_value_type(name, item["unit"])
+        has_decimals = device_class in {SensorDeviceClass.HUMIDITY, SensorDeviceClass.TEMPERATURE}
+        super().__init__(
+            coordinator,
+            entry,
+            AtreaSensorDescription(
+                key=f"trigger_value_{key}",
+                name=name,
+                device_class=device_class,
+                native_unit_of_measurement=unit,
+                state_class=SensorStateClass.MEASUREMENT,
+                suggested_display_precision=1 if has_decimals else None,
+                entity_registry_enabled_default=(
+                    _built_in_input_name(item) not in EXAMPLE_INPUT_NAMES
+                ),
+            ),
+            sensor_name,
+        )
+        self._trigger_key = key
+
+    @property
+    def available(self) -> bool:
+        """An input removed from the unit has no value to show."""
+        return super().available and self._trigger_key in self.coordinator.trigger_values
+
+    @property
+    def native_value(self) -> float | int | None:
+        """Return the measured value."""
+        item = self.coordinator.trigger_values.get(self._trigger_key, {})
+        number = _number_from_any(item.get("value"))
+        return round(number, 1) if isinstance(number, float) else number

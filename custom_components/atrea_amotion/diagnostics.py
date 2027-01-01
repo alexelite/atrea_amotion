@@ -54,6 +54,7 @@ async def async_get_config_entry_diagnostics(
             "disposable_plan": coordinator.async_state().disposable_plan,
             "ui_diagram_data": coordinator.async_state().ui_diagram_data,
             "moments": coordinator.async_state().moments,
+            "trigger_values": coordinator.async_state().trigger_values,
         },
         "runtime": {
             "socket_state": coordinator.socket_state,
