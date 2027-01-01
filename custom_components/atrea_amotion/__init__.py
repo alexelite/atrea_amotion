@@ -301,6 +301,8 @@ class AtreaAMotionCoordinator:
         self._moments_ready = asyncio.Event()
         self._modbus_ready = asyncio.Event()
         self._update_ready = asyncio.Event()
+        self._rejected_endpoints: set[str] = set()
+        self._config_forbidden = False
         self._shutdown = False
         self._thread: threading.Thread | None = None
         self._refresh_task: asyncio.Task | None = None
@@ -376,6 +378,9 @@ class AtreaAMotionCoordinator:
         await asyncio.wait_for(self._control_scheme_ready.wait(), timeout=10)
         await asyncio.wait_for(self._ui_info_ready.wait(), timeout=10)
         await asyncio.wait_for(self._user_config_ready.wait(), timeout=10)
+        if self._config_forbidden:
+            # Do not create settings this account can neither read nor confirm.
+            self.capabilities.config_fields = set()
         await asyncio.wait_for(self._diagram_ready.wait(), timeout=10)
         await asyncio.wait_for(self._moments_ready.wait(), timeout=10)
         await self._async_wait_for_optional_initial_state()
@@ -989,7 +994,62 @@ class AtreaAMotionCoordinator:
             self._pending_requests.pop(message_id, None)
             self._notify_state_changed()
             return
+        if self._handle_rejected_initial_data(message):
+            return
         self._process_message(message)
+
+    def _handle_rejected_initial_data(self, message: dict[str, Any]) -> bool:
+        """Treat an answered but unavailable optional endpoint as loaded.
+
+        For example, user_config_get is FORBIDDEN for accounts without the unit's
+        Administrator permission. Waiting for data the unit has already declined
+        to send would block setup, or availability, forever.
+        """
+        message_id = message.get("id")
+        endpoint = (
+            self._pending_requests.get(message_id) if isinstance(message_id, int) else None
+        )
+        ready = {
+            "user_config_get": self._user_config_ready,
+            "ui_diagram_data": self._diagram_ready,
+            "control_admin/config/moments/get": self._moments_ready,
+        }.get(endpoint)
+        code = message.get("code")
+        if ready is None or (
+            code in (None, "OK") and isinstance(message.get("response"), dict)
+        ):
+            return False
+
+        self._pending_requests.pop(message_id, None)
+        if endpoint not in self._rejected_endpoints:
+            self._rejected_endpoints.add(endpoint)
+            if code == "FORBIDDEN":
+                LOGGER.warning(
+                    "Unit did not provide %s (code %s); enable the Administrator permission "
+                    "for the unit account and reload the integration to use these values",
+                    endpoint,
+                    code,
+                )
+            else:
+                LOGGER.warning(
+                    "Unit did not provide %s (code %s); related values may be unavailable",
+                    endpoint,
+                    code,
+                )
+        if endpoint == "user_config_get" and code == "FORBIDDEN":
+            self._config_forbidden = True
+        if not ready.is_set():
+            # Do not present values cached from an earlier connection as fresh.
+            if endpoint == "user_config_get":
+                self.state.config = {}
+            elif endpoint == "ui_diagram_data":
+                self.state.ui_diagram_data = {}
+            else:
+                self.state.moments = {}
+            self._refresh_derived_state()
+            ready.set()
+            self._notify_state_changed()
+        return True
 
     def _resolve_response_waiter(self, message: dict[str, Any]) -> None:
         """Resolve any waiter blocked on a direct websocket response."""

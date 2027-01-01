@@ -347,3 +347,48 @@ async def test_same_address_recovers_after_thirty_minutes_without_reload(hass, m
     assert coordinator.host == "192.0.2.10"
     assert coordinator._connection_failures == 0
     await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize("reply", [
+    {"code": "FORBIDDEN", "error": "Missing permission", "response": None},
+    {"code": "NOT_FOUND"},
+    {"code": "NOT_FOUND", "response": "message"},
+    {"code": "OK", "response": None},
+])
+@pytest.mark.parametrize("endpoint", [
+    "user_config_get", "ui_diagram_data", "control_admin/config/moments/get",
+])
+async def test_initialize_when_optional_endpoint_is_rejected(hass, monkeypatch, caplog, endpoint, reply):
+    """An endpoint answered without data must not block setup (issue #12)."""
+    monkeypatch.setattr(integration, "OPTIONAL_INITIAL_STATE_TIMEOUT", 0.01)
+    coordinator = coordinator_for(hass)
+    socket, _ = responding_socket(coordinator)
+    normal_send = socket.send.side_effect
+
+    def send(raw):
+        message = json.loads(raw)
+        if message["endpoint"] == endpoint:
+            coordinator.on_message(socket, json.dumps({"id": message["id"], **reply}))
+        elif message["endpoint"] == "ui_control_scheme":
+            coordinator.on_message(socket, json.dumps({
+                "id": message["id"], "code": "OK", "response": {"config": ["season_switch_temp"]},
+            }))
+        else:
+            normal_send(raw)
+
+    socket.send.side_effect = send
+    coordinator.ws = socket
+    coordinator.socket_state = "Open"
+    async with asyncio.timeout(3):
+        await coordinator.async_initialize()
+    assert coordinator.available
+    forbidden = reply["code"] == "FORBIDDEN"
+    config_forbidden = forbidden and endpoint == "user_config_get"
+    assert coordinator.async_capabilities().config_fields == (
+        set() if config_forbidden else {"season_switch_temp"}
+    )
+    assert ("Administrator permission" in caplog.text) is forbidden
+    await coordinator.async_request(endpoint)
+    await asyncio.sleep(0)
+    assert caplog.text.count(f"Unit did not provide {endpoint}") == 1
+    await coordinator.async_shutdown()
