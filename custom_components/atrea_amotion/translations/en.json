@@ -198,5 +198,16 @@
         "name": "Unit name"
       }
     }
+  },
+  "exceptions": {
+    "command_forbidden": {
+      "message": "The unit refused the command. The unit account used by this integration needs the {permission} permission."
+    },
+    "command_refused": {
+      "message": "The unit refused the command (code {code})."
+    },
+    "command_no_reply": {
+      "message": "The unit did not confirm the command."
+    }
   }
 }

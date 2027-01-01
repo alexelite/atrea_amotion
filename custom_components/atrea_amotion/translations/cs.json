@@ -198,5 +198,16 @@
         "name": "Název jednotky"
       }
     }
+  },
+  "exceptions": {
+    "command_forbidden": {
+      "message": "Jednotka příkaz odmítla. Účet jednotky používaný touto integrací potřebuje oprávnění {permission}."
+    },
+    "command_refused": {
+      "message": "Jednotka příkaz odmítla (kód {code})."
+    },
+    "command_no_reply": {
+      "message": "Jednotka příkaz nepotvrdila."
+    }
   }
 }
