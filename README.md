@@ -32,6 +32,7 @@ For units like the currently tested Elementary aM-CE board, the intended entity 
 - a `climate` entity for temperature request and work regime
 - a `select` entity for bypass mode when bypass control is exposed
 - `sensor` entities for telemetry and active states
+- `binary_sensor` for the preheater running state, when the unit reports it
 
 <!-- ha-marketplace:exclude-start -->
 

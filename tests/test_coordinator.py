@@ -7,6 +7,8 @@ import json
 import logging
 from unittest.mock import AsyncMock, Mock
 
+import pytest
+
 import custom_components.atrea_amotion as atrea_module
 from custom_components.atrea_amotion.__init__ import AtreaAMotionCoordinator
 
@@ -192,6 +194,32 @@ def test_diagram_scheme_tooltips_become_diagram_fields(hass) -> None:
         "preheater_active",
         "preheater_factor",
     }
+
+
+@pytest.mark.parametrize(
+    ("preheater", "data", "expected"),
+    [
+        ({"type": "ELECTRO_PWM"}, {"preheater_type": "OTHER"}, "ELECTRO_PWM"),
+        ({}, {"preheater_type": "WATER_ON_OFF"}, "WATER_ON_OFF"),
+        ({}, {}, None),
+        (None, {}, None),
+    ],
+)
+def test_preheater_type_prefers_diagram_scheme(hass, preheater, data, expected) -> None:
+    """Preheater type should come from the scheme, then from live diagram data."""
+    coordinator = AtreaAMotionCoordinator(
+        hass=hass,
+        name="Atrea",
+        host="192.0.2.10",
+        username="user",
+        password="pass",
+        model="aMotion",
+        version="1.0.0",
+    )
+    coordinator._apply_diagram_scheme({"components": {"externalExchangers": {"preheater": preheater}}})
+    coordinator._apply_ui_diagram_data(data)
+
+    assert coordinator.value("preheater_type") == expected
 
 
 def test_user_config_is_stored_and_available_for_entities(hass) -> None:

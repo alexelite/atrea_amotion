@@ -49,6 +49,7 @@ N_RETRY = 5
 WS_RETRY = 10
 
 PLATFORMS = [
+    Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.CLIMATE,
     Platform.FAN,
@@ -1268,6 +1269,15 @@ class AtreaAMotionCoordinator:
             return "ambiguous"
         return "ambiguous"
 
+    def _preheater_type(self) -> str | None:
+        """Return the preheater type from the diagram scheme, or from live data."""
+        for group in self._as_dict(self.capabilities.diagram_components).values():
+            preheater = self._as_dict(self._as_dict(group).get("preheater"))
+            if isinstance(preheater.get("type"), str):
+                return preheater["type"]
+        live_type = self.state.ui_diagram_data.get("preheater_type")
+        return live_type if isinstance(live_type, str) else None
+
     def _refresh_derived_state(self) -> None:
         """Flatten cross-endpoint values that entities can consume directly."""
         active_states = self.state.active_states
@@ -1292,7 +1302,9 @@ class AtreaAMotionCoordinator:
             "damper_io_state": diagram.get("damper_io_state"),
             "fan_eta_operating_time": diagram.get("fan_eta_operating_time"),
             "fan_sup_operating_time": diagram.get("fan_sup_operating_time"),
+            "preheater_active": diagram.get("preheater_active"),
             "preheater_factor": diagram.get("preheater_factor"),
+            "preheater_type": self._preheater_type(),
             "filters": filters,
             "filter_due_date": filters,
             "lastFilterReset": last_filter_reset,

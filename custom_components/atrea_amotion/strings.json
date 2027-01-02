@@ -43,6 +43,11 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "preheater_active": {
+        "name": "Preheater active"
+      }
+    },
     "button": {
       "reboot": {
         "name": "Reboot unit"

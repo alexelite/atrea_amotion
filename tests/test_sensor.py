@@ -55,6 +55,8 @@ class _MockCoordinator:
             return False
         if key == "preheater_factor":
             return 35
+        if key == "preheater_type":
+            return "ELECTRO_PWM"
         return None
 
 
@@ -100,6 +102,7 @@ async def test_preheater_factor_sensor_follows_diagram_scheme(hass, MockConfigEn
 
     sensor = next(entity for entity in added_entities if entity.entity_description.key == "preheater_factor")
     assert sensor.native_value == 35
+    assert sensor.extra_state_attributes == {"preheater_type": "ELECTRO_PWM"}
 
 
 class _MockFanCapabilities:

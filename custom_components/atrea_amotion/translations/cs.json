@@ -43,6 +43,11 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "preheater_active": {
+        "name": "Předehřívač aktivní"
+      }
+    },
     "button": {
       "reboot": {
         "name": "Restartovat jednotku"

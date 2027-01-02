@@ -18,12 +18,16 @@ Useful websocket endpoints confirmed from captured startup traffic:
 - `ui_diagram_scheme`
   - returns supplemental UI metadata
   - includes `baseStates`, which classify active-state ids by `purpose`, `severity`, and often a semantic `type`
+  - `components.<group>.<component>` lists its live variables in `tooltips`; the preheater also has a
+    `type` such as `ELECTRO_PWM`
 - `ui_diagram_data`
   - returns live diagram values such as:
     - `bypass_estim`
     - `damper_io_state`
     - `fan_eta_operating_time`
     - `fan_sup_operating_time`
+    - `preheater_factor`
+    - `preheater_active`
 - `control_admin/config/moments/get`
   - returns maintenance and filter-related data:
     - `filters`
