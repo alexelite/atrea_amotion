@@ -451,6 +451,9 @@ class AtreaAMotionSensor(AtreaAvailability, SensorEntity):
                 "has_warning": self.coordinator.value("has_warning") or False,
                 "has_fault": self.coordinator.value("has_fault") or False,
             }
+        if self.entity_description.key == "preheater_factor":
+            preheater_type = self.coordinator.value("preheater_type")
+            return {"preheater_type": preheater_type} if preheater_type is not None else {}
         if self.entity_description.key in {"m1_register", "m2_register"}:
             return {"raw_seconds": self.coordinator.value(self.entity_description.value_key)}
         if self.entity_description.key == "motor_role_mapping":

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Preheater active binary sensor (`preheater_active`) created dynamically when
+  exposed by `ui_diagram_scheme`.
+- `preheater_type` attribute on the preheater factor sensor, for example
+  `ELECTRO_PWM`, when the unit reports it.
+
 ## 1.2.4 — 2026-12-04
 
 ### Added
